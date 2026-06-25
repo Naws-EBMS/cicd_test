@@ -1,0 +1,8 @@
+# Force LF for everything that runs on the Linux CI runners. Committing CRLF
+# can break shell scripts and YAML on Linux. Authored on Windows -> normalise.
+* text=auto eol=lf
+
+# Binary firmware outputs (if ever committed) must not be touched.
+*.bin binary
+*.hex binary
+*.elf binary

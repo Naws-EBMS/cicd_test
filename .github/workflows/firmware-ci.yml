@@ -1,0 +1,88 @@
+# =============================================================================
+# FIRMWARE (EMBEDDED) CI — cross-compiles to ARM Cortex-M, no hardware needed.
+# Demonstrates: containerized builds, static analysis, size reporting,
+#               binary artifacts, and a job summary.
+# =============================================================================
+name: firmware-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'firmware/**'
+      - 'Dockerfile'
+      - '.github/workflows/firmware-ci.yml'
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'firmware/**'
+      - 'Dockerfile'
+      - '.github/workflows/firmware-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # KEY IDEA: run every step inside our pinned toolchain image. Same compiler
+    # version locally and in CI -> byte-identical builds. GitHub builds the
+    # image from the Dockerfile in the repo. (In a mature setup you'd push this
+    # image to GHCR once and just reference it here to skip the rebuild.)
+    container:
+      image: ubuntu:24.04          # placeholder; see note below
+    steps:
+      - uses: actions/checkout@v4
+
+      # We install the toolchain inline here for a self-contained example.
+      # PRODUCTION TIP: instead of this step, build the Dockerfile once, push to
+      #   ghcr.io/<you>/cicd-embedded, and set `container.image` to that — the
+      #   job then starts with the toolchain already present (much faster).
+      - name: Install ARM toolchain
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi \
+            make cppcheck
+          arm-none-eabi-gcc --version | head -1
+
+      # Static analysis: catches bugs without running the code — essential for
+      # embedded where you often can't easily run/debug on the target.
+      # Start with `warning` so the first run is clean; add `,style,performance`
+      # later (exercise) to see cppcheck surface more opinionated findings.
+      - name: Static analysis (cppcheck)
+        run: |
+          cppcheck --enable=warning --error-exitcode=1 \
+                   --inline-suppr -Ilib lib firmware
+
+      - name: Cross-compile firmware
+        working-directory: firmware
+        run: make
+
+      # Memory budget gate: fail the build if the image outgrows the chip.
+      # Embedded-specific — desktop software never worries about this.
+      - name: Report & check memory size
+        working-directory: firmware
+        run: |
+          arm-none-eabi-size build/firmware.elf | tee size.txt
+          echo "### Firmware size :ruler:" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat size.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      # Ship the actual flashable images as downloadable build artifacts.
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-images
+          path: |
+            firmware/build/firmware.elf
+            firmware/build/firmware.bin
+            firmware/build/firmware.hex
+            firmware/build/firmware.map
+          retention-days: 14

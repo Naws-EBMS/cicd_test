@@ -1,0 +1,48 @@
+# =============================================================================
+# RELEASE — runs only on version tags (v1.2.3). Builds the firmware and
+# publishes the flashable images as a GitHub Release. This is the "CD" in
+# CI/CD: turning a green build into a versioned, distributable deliverable.
+# =============================================================================
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'        # e.g. git tag v0.1.0 && git push origin v0.1.0
+
+# This workflow CREATES a release, so it needs write access to repo contents.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARM toolchain
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi make
+
+      - name: Build release firmware
+        working-directory: firmware
+        run: make
+
+      # Rename artifacts to include the tag so downloads are self-describing.
+      - name: Stage artifacts
+        run: |
+          mkdir -p dist
+          v="${GITHUB_REF_NAME}"
+          cp firmware/build/firmware.bin "dist/firmware-${v}.bin"
+          cp firmware/build/firmware.hex "dist/firmware-${v}.hex"
+          cp firmware/build/firmware.elf "dist/firmware-${v}.elf"
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+
+      # softprops/action-gh-release is the de-facto action for this. Pin to a
+      # full commit SHA in production (supply-chain safety), not a moving tag.
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true   # auto changelog from merged PRs

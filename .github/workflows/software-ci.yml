@@ -1,0 +1,95 @@
+# =============================================================================
+# SOFTWARE CI — builds & tests the portable logic on a normal Linux runner.
+# Demonstrates: triggers, path filters, concurrency, matrix, caching, artifacts.
+# =============================================================================
+name: software-ci
+
+# --- WHEN does this run? ----------------------------------------------------
+on:
+  push:
+    branches: [main]
+    # Path filters: don't waste minutes running software tests when only the
+    # firmware or docs changed. (Embedded gets its own workflow.)
+    paths:
+      - 'lib/**'
+      - 'tests/**'
+      - 'Makefile'
+      - '.github/workflows/software-ci.yml'
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'tests/**'
+      - 'Makefile'
+      - '.github/workflows/software-ci.yml'
+  workflow_dispatch:          # lets you trigger it by hand from the Actions tab
+
+# Cancel an in-progress run if you push again to the same branch/PR. Saves
+# runner minutes — the old result is stale the moment you push a new commit.
+concurrency:
+  group: software-${{ github.ref }}
+  cancel-in-progress: true
+
+# Principle of least privilege: this workflow only needs to read the repo.
+permissions:
+  contents: read
+
+jobs:
+  # --- Job 1: style gate. Fast, runs first conceptually. -------------------
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: make format-check
+
+  # --- Job 2: build + test across compilers. -------------------------------
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false          # let clang finish even if gcc fails, so you
+                                # see ALL failures in one run, not just the first
+      matrix:
+        cc: [gcc, clang]        # prove the code is portable across compilers
+    steps:
+      - uses: actions/checkout@v4
+
+      # Caching example. There are no heavy deps here, but this is the shape:
+      # key changes when inputs change, restore-keys give partial-match reuse.
+      - name: Cache build
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: ${{ runner.os }}-${{ matrix.cc }}-${{ hashFiles('lib/**','tests/**') }}
+          restore-keys: ${{ runner.os }}-${{ matrix.cc }}-
+
+      - name: Run unit tests
+        run: make test CC=${{ matrix.cc }}
+
+  # --- Job 3: dynamic analysis. Catches bugs a unit test alone won't. ------
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: AddressSanitizer + UBSan
+        run: make asan
+
+  # --- Job 4: coverage, with an uploaded HTML-able report artifact. --------
+  coverage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install lcov
+        run: sudo apt-get update && sudo apt-get install -y lcov
+      - name: Build & test with coverage
+        run: make coverage
+      - name: Generate report
+        run: |
+          lcov --capture --directory . --output-file coverage.info \
+               --ignore-errors mismatch,negative
+          lcov --list coverage.info
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-info
+          path: coverage.info
+          retention-days: 7

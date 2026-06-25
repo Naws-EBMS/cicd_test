@@ -1,0 +1,7 @@
+# Style rules enforced by the `format-check` lint job.
+# Run `clang-format -i lib/*.c lib/*.h ...` locally to auto-fix.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 90
+AlignConsecutiveDeclarations: true
+PointerAlignment: Right
