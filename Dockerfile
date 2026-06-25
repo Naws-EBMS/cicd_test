@@ -25,6 +25,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         clang \
+        cmake \
+        ninja-build \
         lcov \
         gcc-arm-none-eabi \
         binutils-arm-none-eabi \

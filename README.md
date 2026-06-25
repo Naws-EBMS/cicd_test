@@ -99,17 +99,33 @@ headlines, all demonstrated here:
 You don't need any compiler on your host to run CI — that's the point. But to
 experiment locally:
 
-```bash
-# Software side (needs gcc + make, or use the container):
-make test          # build & run unit tests
-make asan          # tests under Address/UB sanitizers
-make coverage      # coverage build
+The project ships **two build systems side by side** so you can compare them —
+plain **Make** (transparent, easy to read every flag) and **CMake** (what most
+production C/C++ uses). Both produce identical results; pick whichever you want
+to learn with. Build everything with no host toolchain via the container:
 
-# Embedded side, fully containerized (only needs Docker — no ARM toolchain):
-docker build -t cicd-embedded .
-docker run --rm -v "$PWD":/work -w /work/firmware cicd-embedded make
-#   -> produces firmware/build/firmware.{elf,bin,hex} + a size report
+```bash
+docker build -t cicd-dev .                                  # unified dev image
+run() { docker run --rm -v "$PWD":/work -w /work cicd-dev bash -c "$1"; }
+
+# --- Make ---
+run "make test"                                             # host unit tests
+run "make asan"                                             # ASan/UBSan
+run "cd firmware && make"                                   # cross-compile firmware
+
+# --- CMake (equivalent) ---
+run "cmake -S . -B build-cmake -G Ninja && cmake --build build-cmake \
+     && ctest --test-dir build-cmake --output-on-failure"   # host tests
+run "cmake -S firmware -B firmware/build-cmake -G Ninja \
+     -DCMAKE_TOOLCHAIN_FILE=/work/cmake/arm-none-eabi.cmake \
+     && cmake --build firmware/build-cmake"                  # cross-compile firmware
 ```
+
+**Make vs CMake — the CI barely changes.** The pipeline just swaps the build
+command; every CI concept (caching, matrix, artifacts, size gate) is identical.
+See [`CMakeLists.txt`](CMakeLists.txt), [`firmware/CMakeLists.txt`](firmware/CMakeLists.txt),
+and the cross-compile [`cmake/arm-none-eabi.cmake`](cmake/arm-none-eabi.cmake)
+toolchain file. Rule of thumb: **plain Make to *learn*, CMake to *ship*.**
 
 ## 7. Suggested learning path
 
@@ -126,9 +142,10 @@ docker run --rm -v "$PWD":/work -w /work/firmware cicd-embedded make
 ```
 lib/        sensor.h/.c   — portable, hardware-free logic (shared)
 tests/      test_sensor.c — host unit tests + tiny test framework
-firmware/   main.c, startup.c, linker.ld, Makefile — bare-metal ARM app
-Dockerfile                — pinned embedded toolchain (local/CI parity)
-Makefile                  — host build/test/coverage/asan/format-check
+firmware/   main.c, startup.c, linker.ld, Makefile, CMakeLists.txt — bare-metal ARM app
+cmake/      arm-none-eabi.cmake — CMake cross-compile toolchain file
+Dockerfile                — unified dev image: host gcc+clang, ARM toolchain, cmake/ninja
+Makefile / CMakeLists.txt — host build/test (two equivalent build systems)
 .github/workflows/        — software-ci, firmware-ci, release
 docs/CICD-GUIDE.md        — deeper dive: optimisation, HIL, emulation, exercises
 ```

@@ -1,4 +1,8 @@
 build/
+build-cmake/
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
 *.o
 *.elf
 *.bin
